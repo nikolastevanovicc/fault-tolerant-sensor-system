@@ -1,3 +1,4 @@
+using NotificationService.Hubs;
 
 namespace NotificationService
 {
@@ -7,15 +8,28 @@ namespace NotificationService
         {
             var builder = WebApplication.CreateBuilder(args);
 
-            // Add services to the container.
-
             builder.Services.AddControllers();
-            // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
+
+            // Dodajemo SignalR servis, da aplikacija može da koristi Hub-ove.
+            builder.Services.AddSignalR();
+
+            // CORS podešavanje je korisno ako se kasnije browser/web klijent
+            // povezuje na SignalR hub sa druge adrese/porta.
+            builder.Services.AddCors(options =>
+            {
+                options.AddDefaultPolicy(policy =>
+                {
+                    policy
+                        .AllowAnyHeader()
+                        .AllowAnyMethod()
+                        .SetIsOriginAllowed(_ => true)
+                        .AllowCredentials();
+                });
+            });
 
             var app = builder.Build();
 
-            // Configure the HTTP request pipeline.
             if (app.Environment.IsDevelopment())
             {
                 app.MapOpenApi();
@@ -23,10 +37,17 @@ namespace NotificationService
 
             app.UseHttpsRedirection();
 
+            app.UseCors();
+
             app.UseAuthorization();
 
-
             app.MapControllers();
+
+            // SignalR endpoint na koji će se MonitoringClient povezivati.
+            app.MapHub<AlarmHub>("/alarmHub");
+
+            // Običan test endpoint da proverimo da li NotificationService radi.
+            app.MapGet("/health", () => Results.Ok(new { Status = "Healthy" }));
 
             app.Run();
         }

@@ -6,11 +6,16 @@ internal sealed record SensorClientOptions(
     Uri BaseAddress,
     bool MaliciousDemoEnabled,
     string MaliciousSensorId,
-    double MaliciousOffset)
+    double MaliciousOffset,
+
+    bool DosDemoEnabled,
+    string DosSensorId,
+    int DosBurstCount)
 {
     private const string DefaultBaseAddress = "http://localhost:5095";
     private const double DefaultMaliciousOffset = 60.0;
 
+    private const int DefaultDosBurstCount = 15;
     public static SensorClientOptions Parse(string[] args, string defaultMaliciousSensorId)
     {
         var baseAddress = DefaultBaseAddress;
@@ -18,6 +23,10 @@ internal sealed record SensorClientOptions(
         var maliciousDemoEnabled = false;
         var maliciousSensorId = defaultMaliciousSensorId;
         var maliciousOffset = DefaultMaliciousOffset;
+
+        var dosDemoEnabled = false;
+        var dosSensorId = defaultMaliciousSensorId;
+        var dosBurstCount = DefaultDosBurstCount;
 
         for (var index = 0; index < args.Length; index++)
         {
@@ -37,6 +46,25 @@ internal sealed record SensorClientOptions(
                     }
 
                     break;
+
+                case "--dos-demo":
+                    dosDemoEnabled = true;
+                    break;
+
+                case "--dos-sensor":
+                    dosSensorId = GetOptionValue(args, ref index, "--dos-sensor");
+                    break;
+
+                case "--dos-burst-count":
+                    var burstCountValue = GetOptionValue(args, ref index, "--dos-burst-count");
+                    if (!int.TryParse(burstCountValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out dosBurstCount)
+                        || dosBurstCount <= 0)
+                    {
+                        throw new ArgumentException($"Invalid DoS burst count '{burstCountValue}'.");
+                    }
+
+                    break;
+
                 default:
                     if (args[index].StartsWith("--", StringComparison.Ordinal))
                     {
@@ -58,7 +86,10 @@ internal sealed record SensorClientOptions(
             new Uri(baseAddress, UriKind.Absolute),
             maliciousDemoEnabled,
             maliciousSensorId,
-            maliciousOffset);
+            maliciousOffset,
+            dosDemoEnabled,
+            dosSensorId,
+            dosBurstCount);
     }
 
     private static string GetOptionValue(string[] args, ref int index, string optionName)

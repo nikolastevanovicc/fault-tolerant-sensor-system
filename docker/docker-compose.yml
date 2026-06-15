@@ -11,5 +11,50 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  notification-service:
+    build:
+      context: ..
+      dockerfile: docker/NotificationService.Dockerfile
+    container_name: snus-notification-service
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "5100:8080"
+    depends_on:
+      - postgres
+
+  ingestion-service:
+    build:
+      context: ..
+      dockerfile: docker/IngestionService.Dockerfile
+    container_name: snus-ingestion-service
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=snus_sensor_monitoring;Username=snus;Password=snus
+      NotificationService__BaseUrl: http://notification-service:8080
+      Security__AesKeyPath: /run/secrets/aes-key.txt
+      Security__SensorPublicKeyPath: /run/secrets/sensor-public-key.pem
+    ports:
+      - "5095:8080"
+    volumes:
+      - ../secrets/aes-key.txt:/run/secrets/aes-key.txt:ro
+      - ../secrets/sensor-public-key.pem:/run/secrets/sensor-public-key.pem:ro
+    depends_on:
+      - postgres
+      - notification-service
+
+  consensus-service:
+    build:
+      context: ..
+      dockerfile: docker/ConsensusService.Dockerfile
+    container_name: snus-consensus-service
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=snus_sensor_monitoring;Username=snus;Password=snus
+    depends_on:
+      - postgres
+
 volumes:
   postgres_data:

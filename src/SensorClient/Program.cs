@@ -1,8 +1,11 @@
-﻿using System.Net.Http.Json;
+﻿using Microsoft.Extensions.Configuration;
 using SensorClient;
 using SensorClient.Simulation;
 using Shared.Dtos;
 using Shared.Enums;
+using Shared.Security;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 var sensors = new[]
 {
@@ -33,10 +36,18 @@ if (options.MaliciousDemoEnabled
     return;
 }
 
+if (options.DosDemoEnabled
+    && !sensors.Any(sensor => string.Equals(sensor.SensorId, options.DosSensorId, StringComparison.OrdinalIgnoreCase)))
+{
+    Console.Error.WriteLine($"DoS sensor '{options.DosSensorId}' is not configured.");
+    return;
+}
+
 using var client = new HttpClient
 {
     BaseAddress = options.BaseAddress
 };
+
 
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) =>
@@ -45,9 +56,36 @@ Console.CancelKeyPress += (_, eventArgs) =>
     cancellation.Cancel();
 };
 
+var configuration = new ConfigurationBuilder()
+    .SetBasePath(Directory.GetCurrentDirectory())
+    .AddJsonFile("src/SensorClient/appsettings.Development.json", optional: false)
+    .Build();
+
+var aesKeyPath = configuration["Security:AesKeyPath"]
+    ?? throw new InvalidOperationException("Security:AesKeyPath is not configured.");
+
+var privateKeyPath = configuration["Security:SensorPrivateKeyPath"]
+    ?? throw new InvalidOperationException("Security:SensorPrivateKeyPath is not configured.");
+
+var resolvedAesKeyPath = ResolveConfiguredPath(aesKeyPath);
+
+var aesKeyBase64 = await File.ReadAllTextAsync(
+    resolvedAesKeyPath,
+    cancellation.Token);
+
+var aesKey = Convert.FromBase64String(aesKeyBase64.Trim());
+
+var resolvedPrivateKeyPath = ResolveConfiguredPath(privateKeyPath);
+
+var privateKeyPem = await File.ReadAllTextAsync(
+    resolvedPrivateKeyPath,
+    cancellation.Token);
+
 var generator = new SensorReadingGenerator();
 var consoleWriter = new ConsoleReadingWriter();
-var tasks = sensors.Select(sensor => RunSensorAsync(sensor, client, generator, consoleWriter, options, cancellation.Token));
+var lastMessageIds = await LoadLastMessageIdsAsync(client, cancellation.Token);
+var tasks = sensors.Select(sensor => RunSensorAsync(sensor, client, generator, consoleWriter, options, lastMessageIds, aesKey,
+    privateKeyPem, cancellation.Token));
 
 Console.WriteLine($"Sending readings to {client.BaseAddress}api/readings");
 if (options.MaliciousDemoEnabled)
@@ -55,6 +93,13 @@ if (options.MaliciousDemoEnabled)
     Console.WriteLine("Malicious demo mode is active.");
     Console.WriteLine($"Malicious SensorId: {options.MaliciousSensorId}");
     Console.WriteLine($"Malicious offset: {options.MaliciousOffset:0.0###} C");
+}
+
+if (options.DosDemoEnabled)
+{
+    Console.WriteLine("DoS demo mode is active.");
+    Console.WriteLine($"DoS SensorId: {options.DosSensorId}");
+    Console.WriteLine($"DoS burst count: {options.DosBurstCount}");
 }
 
 Console.WriteLine("Press Ctrl+C to stop.");
@@ -68,12 +113,50 @@ static async Task RunSensorAsync(
     SensorReadingGenerator generator,
     ConsoleReadingWriter consoleWriter,
     SensorClientOptions options,
+    Dictionary<string, long> lastMessageIds,
+    byte[] aesKey,
+    string privateKeyPem,
     CancellationToken cancellationToken)
 {
-    long messageId = 0;
+    var messageId = lastMessageIds.TryGetValue(sensor.SensorId, out var lastMessageId)
+    ? lastMessageId
+    : 0L;
 
     while (!cancellationToken.IsCancellationRequested)
     {
+        if (options.DosDemoEnabled
+            && string.Equals(sensor.SensorId, options.DosSensorId, StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine($"[DOS] {sensor.SensorId}: sending {options.DosBurstCount} messages as fast as possible.");
+
+            for (var i = 0; i < options.DosBurstCount; i++)
+            {
+                messageId++;
+
+                var dosReading = generator.CreateReading(sensor, messageId);
+
+                await SendReadingAsync(
+                    client,
+                    dosReading,
+                    consoleWriter,
+                    aesKey,
+                    privateKeyPem,
+                    cancellationToken);
+            }
+
+            var dosDelay = TimeSpan.FromSeconds(5);
+
+            try
+            {
+                await Task.Delay(dosDelay, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            continue;
+        }
         messageId++;
         var reading = generator.CreateReading(sensor, messageId);
 
@@ -92,7 +175,8 @@ static async Task RunSensorAsync(
                 $"[MALICIOUS] {sensor.SensorId}: original {originalTemperature} C, malicious {maliciousTemperature} C");
         }
 
-        await SendReadingAsync(client, reading, consoleWriter, cancellationToken);
+        await SendReadingAsync(client, reading, consoleWriter, aesKey,
+                    privateKeyPem, cancellationToken);
 
         var delaySeconds = Random.Shared.Next(1, 11);
         try
@@ -106,15 +190,101 @@ static async Task RunSensorAsync(
     }
 }
 
-static async Task SendReadingAsync(
+static string ResolveConfiguredPath(string configuredPath)
+{
+    if (Path.IsPathRooted(configuredPath))
+    {
+        return configuredPath;
+    }
+
+    var currentDirectoryPath = Path.Combine(
+        Directory.GetCurrentDirectory(),
+        configuredPath);
+
+    if (File.Exists(currentDirectoryPath))
+    {
+        return currentDirectoryPath;
+    }
+
+    var baseDirectoryPath = Path.Combine(
+        AppContext.BaseDirectory,
+        configuredPath);
+
+    if (File.Exists(baseDirectoryPath))
+    {
+        return baseDirectoryPath;
+    }
+
+    var directory = new DirectoryInfo(Directory.GetCurrentDirectory());
+
+    while (directory is not null)
+    {
+        var candidate = Path.Combine(directory.FullName, configuredPath);
+
+        if (File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        directory = directory.Parent;
+    }
+
+    return configuredPath;
+}
+
+static async Task<Dictionary<string, long>> LoadLastMessageIdsAsync(
     HttpClient client,
-    SensorReadingDto reading,
-    ConsoleReadingWriter consoleWriter,
     CancellationToken cancellationToken)
 {
     try
     {
-        using var response = await client.PostAsJsonAsync("api/readings", reading, cancellationToken);
+        var sensorStates = await client.GetFromJsonAsync<List<SensorStateDto>>(
+            "api/sensors",
+            cancellationToken);
+
+        return sensorStates?
+            .ToDictionary(
+                state => state.SensorId,
+                state => state.LastMessageId,
+                StringComparer.OrdinalIgnoreCase)
+            ?? new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine(
+            $"Could not load sensor states from server. Starting message IDs from 0. Reason: {ex.Message}");
+
+        return new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+    }
+}
+
+static async Task SendReadingAsync(
+    HttpClient client,
+    SensorReadingDto reading,
+    ConsoleReadingWriter consoleWriter,
+    byte[] aesKey,
+    string privateKeyPem,
+    CancellationToken cancellationToken)
+{
+    try
+    {
+        var json = JsonSerializer.Serialize(reading);
+
+        var encrypted = AesPayloadProtector.Encrypt(json, aesKey);
+
+        var dataToSign = $"{reading.SensorId}.{encrypted.Iv}.{encrypted.EncryptedPayload}";
+
+        var signature = RsaPayloadSigner.Sign(dataToSign, privateKeyPem);
+
+        var secureRequest = new SecureSensorReadingRequestDto
+        {
+            SensorId = reading.SensorId,
+            EncryptedPayload = encrypted.EncryptedPayload,
+            Iv = encrypted.Iv,
+            Signature = signature
+        };
+
+        using var response = await client.PostAsJsonAsync("api/readings", secureRequest, cancellationToken);
         var result = await response.Content.ReadFromJsonAsync<IngestReadingResponseDto>(cancellationToken);
 
         consoleWriter.WriteSentReading(reading, (int)response.StatusCode);
@@ -132,3 +302,5 @@ static async Task SendReadingAsync(
         consoleWriter.WriteRequestFailure(reading, ex.Message);
     }
 }
+
+

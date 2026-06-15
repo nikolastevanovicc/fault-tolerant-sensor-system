@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: consensus-service
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: consensus-service
+
+  template:
+    metadata:
+      labels:
+        app: consensus-service
+
+    spec:
+      containers:
+      - name: consensus-service
+        image: snus-consensus-service:latest
+        imagePullPolicy: Never
+
+        env:
+        - name: DOTNET_ENVIRONMENT
+          value: Development
+
+        - name: ConnectionStrings__DefaultConnection
+          value: Host=postgres;Port=5432;Database=snus_sensor_monitoring;Username=snus;Password=snus
