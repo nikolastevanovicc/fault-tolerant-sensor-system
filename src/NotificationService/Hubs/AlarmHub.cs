@@ -1,6 +1,8 @@
-﻿namespace NotificationService.Hubs
+﻿using Microsoft.AspNetCore.SignalR;
+
+namespace NotificationService.Hubs
 {
-    public class AlarmHub
+    public sealed class AlarmHub : Hub
     {
     }
 }

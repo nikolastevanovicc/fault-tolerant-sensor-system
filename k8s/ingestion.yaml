@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingestion-service
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: ingestion-service
+
+  template:
+    metadata:
+      labels:
+        app: ingestion-service
+
+    spec:
+      containers:
+      - name: ingestion-service
+        image: snus-ingestion-service:latest
+        imagePullPolicy: Never
+
+        ports:
+        - containerPort: 8080
+
+        env:
+        - name: ASPNETCORE_ENVIRONMENT
+          value: Development
+
+        - name: ASPNETCORE_URLS
+          value: http://+:8080
+
+        - name: ConnectionStrings__DefaultConnection
+          value: Host=postgres;Port=5432;Database=snus_sensor_monitoring;Username=snus;Password=snus
+
+        - name: NotificationService__BaseUrl
+          value: http://notification-service:8080
+
+        - name: Security__AesKeyPath
+          value: /app/secrets/aes-key.txt
+
+        - name: Security__SensorPublicKeyPath
+          value: /app/secrets/sensor-public-key.pem
+
+        volumeMounts:
+        - name: crypto-secrets
+          mountPath: /app/secrets
+          readOnly: true
+
+      volumes:
+      - name: crypto-secrets
+        secret:
+          secretName: snus-crypto-secrets
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingestion-service
+spec:
+  selector:
+    app: ingestion-service
+
+  ports:
+  - port: 8080
+    targetPort: 8080
+
+  type: ClusterIP
