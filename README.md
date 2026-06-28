@@ -134,6 +134,8 @@ POST /api/sensors/{sensorId}/block
 
 `POST /api/sensors/{sensorId}/block` blokira poznat senzor na 30 sekundi. Blokada se cuva u `SensorStates.BlockedUntil`, pa ostaje vidljiva kroz API i posle restarta `IngestionService`. Dok je blokiran, server odbija njegova ocitavanja sa `423 Locked`.
 
+Rider HTTP request primeri nalaze se u `src/IngestionService/IngestionService.http` i `src/NotificationService/NotificationService.http`.
+
 ## Baza
 
 Podrazumevani connection string:

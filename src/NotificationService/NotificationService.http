@@ -1,6 +1,24 @@
-@NotificationService_HostAddress = http://localhost:5138
+@NotificationService_HostAddress = http://localhost:5100
 
-GET {{NotificationService_HostAddress}}/weatherforecast/
+GET {{NotificationService_HostAddress}}/health
 Accept: application/json
 
 ###
+
+POST {{NotificationService_HostAddress}}/api/notifications/alarm
+Content-Type: application/json
+Accept: application/json
+
+{
+  "sensorId": "sensor-001",
+  "temperature": 73.5,
+  "alarmPriority": 3,
+  "timestamp": "2026-06-28T12:00:00Z",
+  "receivedAt": "2026-06-28T12:00:01Z",
+  "messageId": 123
+}
+
+###
+
+# /alarmHub is a SignalR hub used by MonitoringClient.
+# Test it with a SignalR client, not as a normal GET endpoint.
