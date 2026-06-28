@@ -11,6 +11,8 @@ src/
   SensorClient/        Konzolna aplikacija koja simulira senzore
   IngestionService/    ASP.NET Core Web API za prijem ocitavanja
   ConsensusService/    Worker servis za BFT konsenzus i detekciju anomalija
+  NotificationService/ SignalR i HTTP servis za alarm notifikacije
+  MonitoringClient/    Konzolni klijent za pracenje SignalR alarma
 
 docker/                docker-compose i lokalna infrastruktura
 k8s/                   Kubernetes/Minikube manifesti
@@ -83,6 +85,120 @@ dotnet run --project src/ConsensusService/ConsensusService.csproj
 
 Servis periodično racuna BFT konsenzus iz sacuvanih ocitavanja i azurira stanje detekcije anomalija.
 
+## Pokretanje za odbranu
+
+Ovaj setup pokrece backend servise kroz Docker Compose, a `SensorClient` i `MonitoringClient` lokalno kroz .NET CLI. Pre pokretanja proveriti da je instaliran .NET SDK, Docker Desktop i `openssl`.
+
+### Lokalni secrets fajlovi
+
+Kriptografski fajlovi nisu commit-ovani u repozitorijum. Direktorijum `secrets/` je namerno ignorisan kroz Git i mora se napraviti lokalno:
+
+```bash
+mkdir -p secrets
+
+openssl rand -base64 32 > secrets/aes-key.txt
+
+openssl genrsa -out secrets/sensor-private-key.pem 2048
+
+openssl rsa -in secrets/sensor-private-key.pem \
+  -pubout \
+  -out secrets/sensor-public-key.pem
+```
+
+Namena fajlova:
+
+- `secrets/aes-key.txt` koristi `SensorClient` za enkripciju payload-a i `IngestionService` za dekripciju.
+- `secrets/sensor-private-key.pem` koristi `SensorClient` za digitalni potpis poruka.
+- `secrets/sensor-public-key.pem` koristi `IngestionService` za proveru potpisa.
+
+U lokalnom .NET pokretanju putanje su definisane u `src/SensorClient/appsettings.Development.json` i `src/IngestionService/appsettings.Development.json`. U Docker Compose okruzenju `IngestionService` montira `secrets/aes-key.txt` i `secrets/sensor-public-key.pem` kao read-only fajlove u kontejner.
+
+### Docker Compose backend
+
+Za cist demo moze se obrisati prethodni volumen baze i ponovo pokrenuti kompletan backend:
+
+```bash
+docker compose -f docker/docker-compose.yml down -v
+docker compose -f docker/docker-compose.yml up -d
+docker ps
+```
+
+Ocekivani kontejneri:
+
+- `snus-sensor-postgres`
+- `snus-ingestion-service`
+- `snus-consensus-service`
+- `snus-notification-service`
+
+`IngestionService` je dostupan na `http://localhost:5095`, a `NotificationService` na `http://localhost:5100`.
+
+### Lokalni klijenti
+
+Monitoring klijent se povezuje na SignalR hub i prikazuje alarm notifikacije:
+
+```bash
+dotnet run --project src/MonitoringClient/MonitoringClient.csproj
+```
+
+Standardni senzor klijent salje enkriptovana i potpisana ocitavanja:
+
+```bash
+dotnet run --project src/SensorClient/SensorClient.csproj
+```
+
+Maliciozni demo salje odstupanja za scenario detekcije loseg senzora:
+
+```bash
+dotnet run --project src/SensorClient/SensorClient.csproj -- --malicious-demo --malicious-offset 60
+```
+
+### API provere
+
+```bash
+BASE_URL=http://localhost:5095
+
+curl "$BASE_URL/api/sensors"
+curl "$BASE_URL/api/sensors/active"
+curl "$BASE_URL/api/readings/history?maxResults=10"
+curl "$BASE_URL/api/consensus/latest"
+curl "$BASE_URL/api/consensus/history?maxResults=10"
+curl "$BASE_URL/api/alarms/history?maxResults=10"
+```
+
+Po potrebi se poznat senzor moze privremeno blokirati:
+
+```bash
+curl -X POST "$BASE_URL/api/sensors/sensor-001/block"
+```
+
+### SQL provere
+
+```bash
+docker compose -f docker/docker-compose.yml exec -T postgres psql -U snus -d snus_sensor_monitoring -c 'SELECT count(*) FROM "SensorReadings";'
+
+docker compose -f docker/docker-compose.yml exec -T postgres psql -U snus -d snus_sensor_monitoring -c 'SELECT * FROM "ConsensusReadings" ORDER BY "CreatedAt" DESC LIMIT 5;'
+
+docker compose -f docker/docker-compose.yml exec -T postgres psql -U snus -d snus_sensor_monitoring -c 'SELECT * FROM "AlarmEvents" ORDER BY "CreatedAt" DESC LIMIT 5;'
+```
+
+### Demo scenario za odbranu
+
+1. Pokrenuti Docker Compose backend.
+2. Pokrenuti `MonitoringClient`.
+3. Pokrenuti standardni `SensorClient`.
+4. Prikazati ocitavanja kroz bazu ili `GET /api/readings/history?maxResults=10`.
+5. Prikazati alarm notifikaciju kroz `NotificationService` i `MonitoringClient`.
+6. Pokrenuti malicious demo.
+7. Sacekati da `ConsensusService` oznaci `sensor-005` kao `Bad`.
+8. Prikazati `GET /api/consensus/latest`.
+9. Prikazati `GET /api/alarms/history?maxResults=10`.
+10. Prikazati `GET /api/sensors` i proveriti da `sensor-005` ima los kvalitet.
+11. Po zelji demonstrirati `POST /api/sensors/{sensorId}/block`.
+
+### Screenshots
+
+Lista screenshotova za finalnu predaju nalazi se u [docs/screenshots/README.md](docs/screenshots/README.md). Screenshotove treba napraviti rucno iz stvarno pokrenutog sistema.
+
 ## Kubernetes / Minikube
 
 Kubernetes manifesti su u `k8s/`. Prave kriptografske vrednosti nisu commit-ovane u repozitorijum. `IngestionService` ocekuje Kubernetes Secret `snus-crypto-secrets` sa fajlovima:
@@ -111,6 +227,8 @@ kubectl apply -f k8s/ingress.yaml
 ```
 
 Ingress rutira `IngestionService` API rute `/api/readings`, `/api/sensors`, `/api/consensus` i `/api/alarms`, a `NotificationService` rute `/api/notifications` i `/alarmHub`.
+
+Kubernetes manifesti su pripremljeni za Minikube deployment. Ako Kubernetes nije prethodno testiran u lokalnom okruzenju, treba ga pokrenuti i proveriti u Minikube-u pre odbrane.
 
 ## API rute
 
@@ -178,13 +296,3 @@ Pregled komponenti, toka podataka, API ruta i deployment arhitekture nalazi se u
 Detalji BFT algoritma, detekcije malicioznih senzora, demo scenarija i report endpoint-a nalaze se u [docs/consensus.md](docs/consensus.md).
 
 Bezbednosne mere za šifrovanje, digitalni potpis, replay zaštitu i rate limiting opisane su u [docs/security.md](docs/security.md).
-
-## Demo scenario
-
-1. Pokrenuti PostgreSQL.
-2. Pokrenuti `IngestionService`.
-3. Pokrenuti `SensorClient`.
-4. Proveriti da server prima `HTTP 200` odgovore za senzore.
-5. Otvoriti `GET /api/sensors` i proveriti da postoji 5 senzora.
-6. Blokirati senzor preko `POST /api/sensors/sensor-001/block`.
-7. Proveriti da blokirani senzor privremeno dobija `423 Locked`.
