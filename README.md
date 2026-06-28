@@ -41,6 +41,8 @@ Pokretanje PostgreSQL baze:
 docker compose -f docker/docker-compose.yml up -d
 ```
 
+`docker-compose` konfiguracija ima PostgreSQL healthcheck (`pg_isready`). `IngestionService` i `ConsensusService` cekaju da baza bude spremna prije pokretanja, kako EF migracije i konsenzus worker ne bi krenuli dok PostgreSQL jos odbija konekcije.
+
 Pokretanje servera:
 
 ```bash
