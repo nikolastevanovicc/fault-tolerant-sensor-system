@@ -103,7 +103,7 @@ POST /api/sensors/{sensorId}/block
 
 `GET /api/sensors` vraca sve poznate senzore. Senzor je aktivan ako je server primio njegovu poruku u poslednjih 10 sekundi.
 
-`POST /api/sensors/{sensorId}/block` blokira poznat senzor na 30 sekundi. Dok je blokiran, server odbija njegova ocitavanja sa `423 Locked`.
+`POST /api/sensors/{sensorId}/block` blokira poznat senzor na 30 sekundi. Blokada se cuva u `SensorStates.BlockedUntil`, pa ostaje vidljiva kroz API i posle restarta `IngestionService`. Dok je blokiran, server odbija njegova ocitavanja sa `423 Locked`.
 
 ## Baza
 

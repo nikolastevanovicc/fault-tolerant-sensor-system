@@ -304,7 +304,7 @@ Fault tolerance logika je implementirana kroz stanje senzora i konsenzus:
 
 - neaktivnost senzora se određuje na osnovu `LastMessageTime`,
 - prag za aktivnost je 10 sekundi,
-- senzori mogu biti privremeno blokirani preko `BlockedUntil`,
+- senzori mogu biti privremeno blokirani preko perzistiranog `SensorStates.BlockedUntil`,
 - rate limit automatski blokira senzor na 30 sekundi,
 - ručni endpoint `POST /api/sensors/{sensorId}/block` takođe blokira senzor na 30 sekundi,
 - `ConsensusService` može označiti senzor kao `BAD`,

@@ -150,6 +150,12 @@ public sealed class ReadingsController : ControllerBase
             cancellationToken);
         if (existingState?.BlockedUntil is not null && existingState.BlockedUntil > receivedAt)
         {
+            _logger.LogWarning(
+                "Blocked sensor reading rejected. SensorId={SensorId}, MessageId={MessageId}, BlockedUntil={BlockedUntil}",
+                reading.SensorId,
+                reading.MessageId,
+                existingState.BlockedUntil);
+
             return StatusCode(StatusCodes.Status423Locked, new IngestReadingResponseDto
             {
                 SensorId = reading.SensorId,
@@ -428,33 +434,28 @@ public sealed class ReadingsController : ControllerBase
     DateTimeOffset receivedAt,
     CancellationToken cancellationToken)
     {
-        var memoryState = _sensorStateStore.Get(sensorId, receivedAt);
-
-        if (memoryState is not null)
-        {
-            return memoryState;
-        }
-
         var databaseState = await _dbContext.SensorStates
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 state => state.SensorId == sensorId,
                 cancellationToken);
 
-        if (databaseState is null)
+        if (databaseState is not null)
         {
-            return null;
+            return new SensorStateDto
+            {
+                SensorId = databaseState.SensorId,
+                LastMessageTime = databaseState.LastMessageTime,
+                IsActive = receivedAt - databaseState.LastMessageTime <= TimeSpan.FromSeconds(10),
+                Quality = databaseState.Quality,
+                BlockedUntil = databaseState.BlockedUntil,
+                LastMessageId = databaseState.LastMessageId
+            };
         }
 
-        return new SensorStateDto
-        {
-            SensorId = databaseState.SensorId,
-            LastMessageTime = databaseState.LastMessageTime,
-            IsActive = receivedAt - databaseState.LastMessageTime <= TimeSpan.FromSeconds(10),
-            Quality = databaseState.Quality,
-            BlockedUntil = databaseState.BlockedUntil,
-            LastMessageId = databaseState.LastMessageId
-        };
+        var memoryState = _sensorStateStore.Get(sensorId, receivedAt);
+
+        return memoryState;
     }
 
     private static string? ValidateReplayProtection(
