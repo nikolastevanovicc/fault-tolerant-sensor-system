@@ -125,7 +125,9 @@ Provera podataka u bazi:
 docker compose -f docker/docker-compose.yml exec -T postgres psql -U snus -d snus_sensor_monitoring -c 'select count(*) from "SensorReadings";'
 ```
 
-## Dokumentacija konsenzusa
+## Dokumentacija
+
+Pregled komponenti, toka podataka, API ruta i deployment arhitekture nalazi se u [docs/architecture.md](docs/architecture.md).
 
 Detalji BFT algoritma, detekcije malicioznih senzora, demo scenarija i report endpoint-a nalaze se u [docs/consensus.md](docs/consensus.md).
 
