@@ -129,6 +129,8 @@ docker compose -f docker/docker-compose.yml exec -T postgres psql -U snus -d snu
 
 Detalji BFT algoritma, detekcije malicioznih senzora, demo scenarija i report endpoint-a nalaze se u [docs/consensus.md](docs/consensus.md).
 
+Bezbednosne mere za šifrovanje, digitalni potpis, replay zaštitu i rate limiting opisane su u [docs/security.md](docs/security.md).
+
 ## Demo scenario
 
 1. Pokrenuti PostgreSQL.
