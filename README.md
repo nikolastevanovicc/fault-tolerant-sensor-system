@@ -19,33 +19,46 @@ k8s/                   Kubernetes/Minikube manifesti
 docs/                  Arhitektura, bezbednost, konsenzus i screenshots
 ```
 
-## Trenutni fokus
+## Implementirane funkcionalnosti
 
-Prvi deo projekta radi Student 1:
+- Simulacija senzora kroz `SensorClient`, ukljucujuci standardni i malicious demo scenario.
+- Alarm prioriteti na ocitavanjima i prosledjivanje alarma ka notifikacionom servisu.
+- `IngestionService` API za prijem sigurnih ocitavanja, pregled stanja senzora i report endpoint-e.
+- PostgreSQL perzistencija za ocitavanja, stanja senzora, konsenzus vrednosti, anomalije i alarm dogadjaje.
+- Fault tolerance kroz pracenje aktivnih/neaktivnih senzora i privremeno blokiranje poznatih senzora.
+- Sigurna komunikacija: AES enkripcija payload-a i RSA digitalni potpis poruke.
+- Replay zastita kroz proveru starosti poruke, buduceg vremenskog odstupanja i rastuceg `MessageId`.
+- DoS/rate limiting zastita sa privremenim blokiranjem senzora koji salje previse zahteva.
+- `ConsensusService` sa pojednostavljenim BFT pristupom kroz trimmed mean nad dobrim senzorima.
+- Detekcija malicioznog senzora i trajno cuvanje `BAD` statusa u stanju senzora.
+- Perzistencija `AlarmEvents` za alarmna ocitavanja i istorijski pregled alarma.
+- SignalR notifikacije kroz `NotificationService` i konzolni `MonitoringClient`.
+- Docker Compose setup sa PostgreSQL healthcheck-om i backend servisima.
+- Kubernetes/Minikube manifesti za deployment lokalno izgradjenih image-a.
+- Dokumentacija arhitekture, bezbednosti, konsenzusa, demo pokretanja i screenshot checklist-a.
 
-- solution i struktura repozitorijuma
-- Shared modeli i enum-i
-- SensorClient za najmanje 5 senzora
-- IngestionService endpoint `POST /api/readings`
-- PostgreSQL upis ocitavanja i stanja senzora
-- alarmi, blokiranje i osnovna detekcija neaktivnih senzora
-
-## Pokretanje
+## Lokalno pokretanje za razvoj
 
 Preduslovi:
 
 - .NET SDK
 - Docker Desktop
 
-Pokretanje PostgreSQL baze:
+Za kompletan demo preporucen je postupak iz sekcije "Pokretanje za odbranu". Ako servise pokreces lokalno kroz `dotnet run`, prvo pokreni samo PostgreSQL iz Docker Compose konfiguracije:
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml up -d postgres
 ```
 
-`docker-compose` konfiguracija ima PostgreSQL healthcheck (`pg_isready`). `IngestionService` i `ConsensusService` cekaju da baza bude spremna prije pokretanja, kako EF migracije i konsenzus worker ne bi krenuli dok PostgreSQL jos odbija konekcije.
+`docker-compose` konfiguracija ima PostgreSQL healthcheck (`pg_isready`). Kada se pokrece kompletan Docker Compose backend, `IngestionService` i `ConsensusService` cekaju da baza bude spremna prije pokretanja.
 
-Pokretanje servera:
+Pokretanje `NotificationService` lokalno:
+
+```bash
+dotnet run --project src/NotificationService/NotificationService.csproj --launch-profile http
+```
+
+Pokretanje `IngestionService` lokalno:
 
 ```bash
 dotnet run --project src/IngestionService/IngestionService.csproj --launch-profile http
@@ -75,9 +88,7 @@ Zaustavljanje klijenta:
 Ctrl+C
 ```
 
-## Pokretanje ConsensusService
-
-Nakon pokretanja baze i `IngestionService`, pokrenuti worker servis:
+Pokretanje `ConsensusService` lokalno nakon baze i `IngestionService`:
 
 ```bash
 dotnet run --project src/ConsensusService/ConsensusService.csproj
@@ -195,20 +206,40 @@ docker compose -f docker/docker-compose.yml exec -T postgres psql -U snus -d snu
 10. Prikazati `GET /api/sensors` i proveriti da `sensor-005` ima los kvalitet.
 11. Po zelji demonstrirati `POST /api/sensors/{sensorId}/block`.
 
-### Screenshots
+### Screenshotovi
 
-Lista screenshotova za finalnu predaju nalazi se u [docs/screenshots/README.md](docs/screenshots/README.md). Screenshotove treba napraviti rucno iz stvarno pokrenutog sistema.
+Checklist za screenshotove nalazi se u [docs/screenshots/README.md](docs/screenshots/README.md). To je samo lista za pripremu; realne screenshotove treba dodati rucno pre finalne predaje iz stvarno pokrenutog sistema.
 
 ## Kubernetes / Minikube
 
-Kubernetes manifesti su u `k8s/`. Prave kriptografske vrednosti nisu commit-ovane u repozitorijum. `IngestionService` ocekuje Kubernetes Secret `snus-crypto-secrets` sa fajlovima:
+Kubernetes manifesti su u `k8s/` i pripremljeni su za Minikube demo. Prave kriptografske vrednosti nisu commit-ovane u repozitorijum, pa se secrets fajlovi moraju generisati lokalno pre deployment-a. Ako Kubernetes demo nije prethodno testiran u lokalnom okruzenju, treba ga proveriti u Minikube-u pre odbrane.
+
+Manifesti za aplikacione servise koriste lokalne image-e:
+
+```text
+snus-ingestion-service:latest
+snus-consensus-service:latest
+snus-notification-service:latest
+```
+
+Postavljen je `imagePullPolicy: Never`, sto znaci da Kubernetes ne povlaci image-e iz registry-ja. Image-e treba izgraditi unutar Minikube Docker daemon-a:
+
+```bash
+eval $(minikube docker-env)
+
+docker build -t snus-ingestion-service:latest -f docker/IngestionService.Dockerfile .
+docker build -t snus-consensus-service:latest -f docker/ConsensusService.Dockerfile .
+docker build -t snus-notification-service:latest -f docker/NotificationService.Dockerfile .
+```
+
+`IngestionService` ocekuje Kubernetes Secret `snus-crypto-secrets` sa fajlovima:
 
 ```text
 aes-key.txt
 sensor-public-key.pem
 ```
 
-Primer strukture je u `k8s/secrets.example.yaml`, ali taj fajl sadrzi samo placeholder vrednosti. Pravi Secret kreirati iz lokalnih fajlova:
+Primer strukture je u `k8s/secrets.example.yaml`, ali taj fajl sadrzi samo placeholder vrednosti i ne treba ga koristiti kao realan secret. Pravi Secret kreirati iz lokalnih fajlova:
 
 ```bash
 kubectl create secret generic snus-crypto-secrets \
@@ -216,7 +247,7 @@ kubectl create secret generic snus-crypto-secrets \
   --from-file=sensor-public-key.pem=secrets/sensor-public-key.pem
 ```
 
-Zatim primeniti manifeste:
+Zatim primeniti manifeste redom:
 
 ```bash
 kubectl apply -f k8s/postgres.yaml
@@ -227,8 +258,6 @@ kubectl apply -f k8s/ingress.yaml
 ```
 
 Ingress rutira `IngestionService` API rute `/api/readings`, `/api/sensors`, `/api/consensus` i `/api/alarms`, a `NotificationService` rute `/api/notifications` i `/alarmHub`.
-
-Kubernetes manifesti su pripremljeni za Minikube deployment. Ako Kubernetes nije prethodno testiran u lokalnom okruzenju, treba ga pokrenuti i proveriti u Minikube-u pre odbrane.
 
 ## API rute
 
@@ -244,7 +273,7 @@ GET  /api/sensors/active
 POST /api/sensors/{sensorId}/block
 ```
 
-`POST /api/readings` prima jedno ocitavanje senzora, validira ga, upisuje u bazu i azurira stanje senzora.
+`POST /api/readings` prima siguran zahtev sa AES-enkriptovanim payload-om i RSA potpisom, validira ga, upisuje u bazu i azurira stanje senzora. U normalnom radu takve zahteve generise `SensorClient`.
 
 `GET /api/alarms/history` vraca historiju alarm dogadjaja koji su sacuvani pri prijemu ocitavanja sa prioritetom alarma 1, 2 ili 3.
 
