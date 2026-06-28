@@ -7,6 +7,14 @@ spec:
   rules:
   - http:
       paths:
+      - path: /api/readings/history
+        pathType: Prefix
+        backend:
+          service:
+            name: ingestion-service
+            port:
+              number: 8080
+
       - path: /api/readings
         pathType: Prefix
         backend:
@@ -16,6 +24,22 @@ spec:
               number: 8080
 
       - path: /api/sensors
+        pathType: Prefix
+        backend:
+          service:
+            name: ingestion-service
+            port:
+              number: 8080
+
+      - path: /api/consensus
+        pathType: Prefix
+        backend:
+          service:
+            name: ingestion-service
+            port:
+              number: 8080
+
+      - path: /api/alarms
         pathType: Prefix
         backend:
           service:

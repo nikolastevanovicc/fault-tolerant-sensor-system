@@ -23,6 +23,7 @@ public sealed class PostgresReadingPersistence : IReadingPersistence
         SensorReadingDto reading,
         SensorStateDto sensorState,
         DateTimeOffset receivedAt,
+        AlarmEventEntity? alarmEvent,
         CancellationToken cancellationToken)
     {
         var sensorStateEntity = await GetOrCreateSensorStateAsync(sensorState, cancellationToken);
@@ -57,7 +58,12 @@ public sealed class PostgresReadingPersistence : IReadingPersistence
             IsConsensusValue = false
         });
 
-        UpdateSensorState(sensorStateEntity, sensorState, preserveBadQuality);
+        if (alarmEvent is not null)
+        {
+            _dbContext.AlarmEvents.Add(alarmEvent);
+        }
+
+        UpdateSensorState(sensorStateEntity, sensorState, preserveBadQuality, receivedAt);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
@@ -66,7 +72,7 @@ public sealed class PostgresReadingPersistence : IReadingPersistence
         CancellationToken cancellationToken)
     {
         var entity = await GetOrCreateSensorStateAsync(sensorState, cancellationToken);
-        UpdateSensorState(entity, sensorState, entity.Quality == DataQuality.Bad);
+        UpdateSensorState(entity, sensorState, entity.Quality == DataQuality.Bad, DateTimeOffset.UtcNow);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
@@ -94,17 +100,37 @@ public sealed class PostgresReadingPersistence : IReadingPersistence
         return entity;
     }
 
-    private static void UpdateSensorState(
+    private void UpdateSensorState(
         SensorStateEntity entity,
         SensorStateDto sensorState,
-        bool preserveBadQuality)
+        bool preserveBadQuality,
+        DateTimeOffset now)
     {
+        var existingBlockedUntil = entity.BlockedUntil?.ToUniversalTime();
+        var incomingBlockedUntil = sensorState.BlockedUntil?.ToUniversalTime();
+
         entity.LastMessageTime = sensorState.LastMessageTime.ToUniversalTime();
         entity.IsActive = sensorState.IsActive;
         entity.Quality = preserveBadQuality
             ? DataQuality.Bad
             : sensorState.Quality;
-        entity.BlockedUntil = sensorState.BlockedUntil?.ToUniversalTime();
+        if (existingBlockedUntil > now &&
+            (incomingBlockedUntil is null || incomingBlockedUntil < existingBlockedUntil))
+        {
+            entity.BlockedUntil = existingBlockedUntil;
+
+            _logger.LogInformation(
+                "Active block state preserved while updating sensor state. SensorId={SensorId}, ExistingBlockedUntil={BlockedUntil}",
+                entity.SensorId,
+                existingBlockedUntil);
+        }
+        else
+        {
+            entity.BlockedUntil = incomingBlockedUntil > now
+                ? incomingBlockedUntil
+                : null;
+        }
+
         entity.LastMessageId = sensorState.LastMessageId;
     }
 }

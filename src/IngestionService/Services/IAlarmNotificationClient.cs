@@ -4,7 +4,7 @@ namespace IngestionService.Services
 {
     public interface IAlarmNotificationClient
     {
-        Task SendAlarmAsync(
+        Task<AlarmNotificationResult> SendAlarmAsync(
             AlarmNotificationDto alarm,
             CancellationToken cancellationToken);
     }

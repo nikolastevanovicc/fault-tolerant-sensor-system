@@ -11,17 +11,17 @@ namespace IngestionService.Controllers;
 public sealed class SensorsController : ControllerBase
 {
     private static readonly TimeSpan ManualBlockDuration = TimeSpan.FromSeconds(30);
+    private readonly ILogger<SensorsController> _logger;
     private readonly ISensorStateStore _sensorStateStore;
-    private readonly IReadingPersistence _readingPersistence;
     private readonly AppDbContext _dbContext;
 
     public SensorsController(
+        ILogger<SensorsController> logger,
         ISensorStateStore sensorStateStore,
-        IReadingPersistence readingPersistence,
         AppDbContext dbContext)
     {
+        _logger = logger;
         _sensorStateStore = sensorStateStore;
-        _readingPersistence = readingPersistence;
         _dbContext = dbContext;
     }
 
@@ -81,13 +81,45 @@ public sealed class SensorsController : ControllerBase
         }
 
         var now = DateTimeOffset.UtcNow;
-        var state = _sensorStateStore.Block(sensorId, now, ManualBlockDuration);
-        if (state is null)
+        var blockedUntil = now.Add(ManualBlockDuration);
+        var entity = await _dbContext.SensorStates
+            .SingleOrDefaultAsync(
+                state => state.SensorId == sensorId,
+                cancellationToken);
+
+        if (entity is null)
         {
             return NotFound($"Sensor '{sensorId}' is not known.");
         }
 
-        await _readingPersistence.SaveSensorStateAsync(state, cancellationToken);
+        entity.BlockedUntil = blockedUntil;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        var memoryState = _sensorStateStore.Block(sensorId, now, ManualBlockDuration);
+        if (memoryState is null)
+        {
+            _logger.LogInformation(
+                "Manual block applied in database only because sensor is not present in memory. SensorId={SensorId}, BlockedUntil={BlockedUntil}",
+                sensorId,
+                blockedUntil);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Manual block applied in database and memory. SensorId={SensorId}, BlockedUntil={BlockedUntil}",
+                sensorId,
+                blockedUntil);
+        }
+
+        var state = new SensorStateDto
+        {
+            SensorId = entity.SensorId,
+            LastMessageTime = entity.LastMessageTime,
+            IsActive = now - entity.LastMessageTime <= TimeSpan.FromSeconds(10),
+            Quality = entity.Quality,
+            BlockedUntil = entity.BlockedUntil,
+            LastMessageId = entity.LastMessageId
+        };
 
         return Ok(state);
     }
