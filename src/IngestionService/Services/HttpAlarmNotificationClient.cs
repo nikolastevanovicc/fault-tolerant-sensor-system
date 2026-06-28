@@ -16,7 +16,7 @@ namespace IngestionService.Services
             _logger = logger;
         }
 
-        public async Task SendAlarmAsync(
+        public async Task<AlarmNotificationResult> SendAlarmAsync(
             AlarmNotificationDto alarm,
             CancellationToken cancellationToken)
         {
@@ -29,12 +29,18 @@ namespace IngestionService.Services
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    var error = $"NotificationService returned status code {(int)response.StatusCode}.";
+
                     _logger.LogWarning(
                         "NotificationService returned status code {StatusCode} for alarm SensorId={SensorId}, MessageId={MessageId}",
                         (int)response.StatusCode,
                         alarm.SensorId,
                         alarm.MessageId);
+
+                    return AlarmNotificationResult.Failure(error);
                 }
+
+                return AlarmNotificationResult.Success;
             }
             catch (HttpRequestException ex)
             {
@@ -43,6 +49,8 @@ namespace IngestionService.Services
                     "Failed to send alarm notification. NotificationService is not available. SensorId={SensorId}, MessageId={MessageId}",
                     alarm.SensorId,
                     alarm.MessageId);
+
+                return AlarmNotificationResult.Failure(ex.Message);
             }
             catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
@@ -51,6 +59,18 @@ namespace IngestionService.Services
                     "Timeout while sending alarm notification. SensorId={SensorId}, MessageId={MessageId}",
                     alarm.SensorId,
                     alarm.MessageId);
+
+                return AlarmNotificationResult.Failure(ex.Message);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Unexpected error while sending alarm notification. SensorId={SensorId}, MessageId={MessageId}",
+                    alarm.SensorId,
+                    alarm.MessageId);
+
+                return AlarmNotificationResult.Failure(ex.Message);
             }
         }
     }

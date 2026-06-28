@@ -87,6 +87,7 @@ Servis periodično racuna BFT konsenzus iz sacuvanih ocitavanja i azurira stanje
 GET  /health
 POST /api/readings
 GET  /api/readings/history
+GET  /api/alarms/history
 GET  /api/consensus/latest
 GET  /api/consensus/history
 GET  /api/sensors
@@ -95,6 +96,8 @@ POST /api/sensors/{sensorId}/block
 ```
 
 `POST /api/readings` prima jedno ocitavanje senzora, validira ga, upisuje u bazu i azurira stanje senzora.
+
+`GET /api/alarms/history` vraca historiju alarm dogadjaja koji su sacuvani pri prijemu ocitavanja sa prioritetom alarma 1, 2 ili 3.
 
 `GET /api/sensors` vraca sve poznate senzore. Senzor je aktivan ako je server primio njegovu poruku u poslednjih 10 sekundi.
 
@@ -113,9 +116,12 @@ Tabele koje se trenutno koriste:
 ```text
 SensorReadings
 SensorStates
+AlarmEvents
 ConsensusReadings
 SensorAnomalyStates
 ```
+
+Alarmi se prosljedjuju ka `NotificationService`, ali se istovremeno evidentiraju u tabeli `AlarmEvents`.
 
 Servis pri pokretanju primenjuje Entity Framework Core migracije.
 
@@ -123,6 +129,13 @@ Provera podataka u bazi:
 
 ```bash
 docker compose -f docker/docker-compose.yml exec -T postgres psql -U snus -d snus_sensor_monitoring -c 'select count(*) from "SensorReadings";'
+```
+
+Provera poslednjih alarm dogadjaja:
+
+```bash
+BASE_URL=http://localhost:5095
+curl "$BASE_URL/api/alarms/history?maxResults=10"
 ```
 
 ## Dokumentacija

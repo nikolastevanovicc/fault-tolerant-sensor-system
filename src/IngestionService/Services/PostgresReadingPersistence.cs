@@ -23,6 +23,7 @@ public sealed class PostgresReadingPersistence : IReadingPersistence
         SensorReadingDto reading,
         SensorStateDto sensorState,
         DateTimeOffset receivedAt,
+        AlarmEventEntity? alarmEvent,
         CancellationToken cancellationToken)
     {
         var sensorStateEntity = await GetOrCreateSensorStateAsync(sensorState, cancellationToken);
@@ -56,6 +57,11 @@ public sealed class PostgresReadingPersistence : IReadingPersistence
             MessageId = reading.MessageId,
             IsConsensusValue = false
         });
+
+        if (alarmEvent is not null)
+        {
+            _dbContext.AlarmEvents.Add(alarmEvent);
+        }
 
         UpdateSensorState(sensorStateEntity, sensorState, preserveBadQuality);
         await _dbContext.SaveChangesAsync(cancellationToken);

@@ -18,6 +18,8 @@ public sealed class AppDbContext : DbContext
 
     public DbSet<SensorAnomalyStateEntity> SensorAnomalyStates => Set<SensorAnomalyStateEntity>();
 
+    public DbSet<AlarmEventEntity> AlarmEvents => Set<AlarmEventEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<SensorReadingEntity>(entity =>
@@ -70,6 +72,25 @@ public sealed class AppDbContext : DbContext
             entity.Property(state => state.LastDeviation).IsRequired(false);
             entity.Property(state => state.LastUpdatedAt).IsRequired();
             entity.HasIndex(state => state.SensorId).IsUnique();
+        });
+
+        modelBuilder.Entity<AlarmEventEntity>(entity =>
+        {
+            entity.ToTable("AlarmEvents");
+            entity.HasKey(alarm => alarm.Id);
+            entity.Property(alarm => alarm.SensorId).HasMaxLength(100).IsRequired();
+            entity.Property(alarm => alarm.Temperature).IsRequired();
+            entity.Property(alarm => alarm.SensorTimestamp).IsRequired();
+            entity.Property(alarm => alarm.ReceivedAt).IsRequired();
+            entity.Property(alarm => alarm.AlarmPriority).IsRequired();
+            entity.Property(alarm => alarm.MessageId).IsRequired();
+            entity.Property(alarm => alarm.NotificationAttempted).IsRequired();
+            entity.Property(alarm => alarm.NotificationSucceeded).IsRequired();
+            entity.Property(alarm => alarm.NotificationError).HasMaxLength(1000).IsRequired(false);
+            entity.Property(alarm => alarm.CreatedAt).IsRequired();
+            entity.HasIndex(alarm => alarm.SensorId);
+            entity.HasIndex(alarm => alarm.ReceivedAt);
+            entity.HasIndex(alarm => alarm.AlarmPriority);
         });
     }
 }

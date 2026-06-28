@@ -140,7 +140,7 @@ Glavni tok podataka je:
 3. `IngestionService` prima `SecureSensorReadingRequestDto`.
 4. `IngestionService` provjerava potpis, dešifruje payload i radi replay/rate-limit validaciju.
 5. `IngestionService` čuva prihvaćeno očitavanje i stanje senzora u PostgreSQL.
-6. Ako očitavanje ima alarm, `IngestionService` ga šalje ka `NotificationService`.
+6. Ako očitavanje ima alarm, `IngestionService` evidentira alarm u `AlarmEvents` i šalje ga ka `NotificationService`.
 7. `NotificationService` šalje alarm ka `MonitoringClient` preko SignalR-a.
 8. `ConsensusService` periodično čita sačuvana očitavanja i računa konsenzus.
 9. `ConsensusService` upisuje konsenzusne vrijednosti i ažurira kvalitet senzora ako detektuje maliciozno ponašanje.
@@ -161,10 +161,9 @@ PostgreSQL je centralna baza podataka. Trenutno su implementirane sledeće tabel
 
 - `SensorReadings` - čuva prihvaćena senzorska očitavanja: `SensorId`, temperaturu, vrijeme mjerenja, vrijeme prijema, kvalitet, prioritet alarma, `MessageId` i oznaku `IsConsensusValue`.
 - `SensorStates` - čuva trenutno stanje senzora: `LastMessageTime`, `IsActive`, `Quality`, `BlockedUntil` i `LastMessageId`.
+- `AlarmEvents` - čuva alarm događaje za očitavanja sa prioritetom alarma 1, 2 ili 3, uključujući status pokušaja slanja notifikacije ka `NotificationService`.
 - `ConsensusReadings` - čuva izvedene konsenzusne vrijednosti po minutu: period, vrijednost, broj korištenih senzora, broj sirovih očitavanja, algoritam i vrijeme kreiranja.
 - `SensorAnomalyStates` - čuva stanje detekcije anomalija po senzoru: broj uzastopnih odstupanja, zadnje odstupanje i vrijeme ažuriranja.
-
-Tabela `AlarmEvents` trenutno nije implementirana. Alarm notifikacije postoje, ali se alarm događaji ne čuvaju u posebnoj tabeli.
 
 ## API rute
 
@@ -175,6 +174,7 @@ Implementirane HTTP rute:
 - `GET /health` - osnovna provjera dostupnosti servisa,
 - `POST /api/readings` - prijem jednog bezbednog senzorskog očitavanja,
 - `GET /api/readings/history` - historija očitavanja, sa filterima `sensorId`, `from`, `to`, `includeConsensus` i `maxResults`,
+- `GET /api/alarms/history` - historija alarm događaja, sa filterima `sensorId`, `priority`, `from`, `to` i `maxResults`,
 - `GET /api/sensors` - sva poznata stanja senzora,
 - `GET /api/sensors/active` - senzori aktivni u poslednjih 10 sekundi,
 - `POST /api/sensors/{sensorId}/block` - ručno blokiranje poznatog senzora na 30 sekundi,
@@ -279,7 +279,7 @@ Ingress koristi `nginx` ingress class i trenutno rutira:
 - `/api/notifications` prema `notification-service`,
 - `/alarmHub` prema `notification-service`.
 
-Rute `/api/consensus/*` i `/health` trenutno nisu dodate u Ingress manifest, iako postoje u aplikaciji.
+Rute `/api/alarms/*`, `/api/consensus/*` i `/health` trenutno nisu dodate u Ingress manifest, iako postoje u aplikaciji.
 
 ## Konfiguracija
 
@@ -355,7 +355,6 @@ Ograničenja trenutne implementacije:
 - ovo je studentski/demo distribuirani sistem, a ne production-grade platforma,
 - simulira se tačno 5 aktivnih senzora i ne postoji rezervni pool senzora,
 - neaktivni senzori se detektuju, ali se ne zamjenjuju automatski,
-- alarm notifikacije postoje, ali ne postoji trajna `AlarmEvents` tabela,
 - Kubernetes `snus-crypto-secrets` mora se kreirati ručno,
 - svi simulirani senzori koriste zajednički demo RSA par ključeva,
 - produkciona verzija bi trebalo da koristi poseban ključ po senzoru i mapu `SensorId -> public key`,

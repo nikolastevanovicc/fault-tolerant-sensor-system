@@ -2,6 +2,7 @@ using IngestionService.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Persistence;
+using Persistence.Entities;
 using Shared.Dtos;
 using Shared.Enums;
 using System.Text.Json;
@@ -237,7 +238,8 @@ public sealed class ReadingsController : ControllerBase
             sensorState.LastMessageId);
 
         _alarmConsoleWriter.WriteAlarm(reading);
-        if (reading.AlarmPriority != AlarmPriority.None)
+        AlarmEventEntity? alarmEvent = null;
+        if (reading.AlarmPriority > AlarmPriority.None)
         {
             var alarm = new AlarmNotificationDto
             {
@@ -249,14 +251,29 @@ public sealed class ReadingsController : ControllerBase
                 MessageId = reading.MessageId
             };
 
-            await _alarmNotificationClient.SendAlarmAsync(
+            var notificationResult = await _alarmNotificationClient.SendAlarmAsync(
                 alarm,
                 cancellationToken);
+
+            alarmEvent = new AlarmEventEntity
+            {
+                SensorId = reading.SensorId,
+                Temperature = reading.Temperature,
+                SensorTimestamp = reading.Timestamp.ToUniversalTime(),
+                ReceivedAt = receivedAt.ToUniversalTime(),
+                AlarmPriority = reading.AlarmPriority,
+                MessageId = reading.MessageId,
+                NotificationAttempted = notificationResult.Attempted,
+                NotificationSucceeded = notificationResult.Succeeded,
+                NotificationError = TruncateNotificationError(notificationResult.Error),
+                CreatedAt = DateTimeOffset.UtcNow
+            };
         }
         await _readingPersistence.SaveAcceptedReadingAsync(
             reading,
             sensorState,
             receivedAt,
+            alarmEvent,
             cancellationToken);
 
         return Ok(new IngestReadingResponseDto
@@ -494,5 +511,19 @@ public sealed class ReadingsController : ControllerBase
         }
 
         return null;
+    }
+
+    private static string? TruncateNotificationError(string? error)
+    {
+        const int maxLength = 1000;
+
+        if (string.IsNullOrWhiteSpace(error))
+        {
+            return null;
+        }
+
+        return error.Length <= maxLength
+            ? error
+            : error[..maxLength];
     }
 }
