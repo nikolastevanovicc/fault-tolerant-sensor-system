@@ -83,6 +83,35 @@ dotnet run --project src/ConsensusService/ConsensusService.csproj
 
 Servis periodično racuna BFT konsenzus iz sacuvanih ocitavanja i azurira stanje detekcije anomalija.
 
+## Kubernetes / Minikube
+
+Kubernetes manifesti su u `k8s/`. Prave kriptografske vrednosti nisu commit-ovane u repozitorijum. `IngestionService` ocekuje Kubernetes Secret `snus-crypto-secrets` sa fajlovima:
+
+```text
+aes-key.txt
+sensor-public-key.pem
+```
+
+Primer strukture je u `k8s/secrets.example.yaml`, ali taj fajl sadrzi samo placeholder vrednosti. Pravi Secret kreirati iz lokalnih fajlova:
+
+```bash
+kubectl create secret generic snus-crypto-secrets \
+  --from-file=aes-key.txt=secrets/aes-key.txt \
+  --from-file=sensor-public-key.pem=secrets/sensor-public-key.pem
+```
+
+Zatim primeniti manifeste:
+
+```bash
+kubectl apply -f k8s/postgres.yaml
+kubectl apply -f k8s/notification.yaml
+kubectl apply -f k8s/ingestion.yaml
+kubectl apply -f k8s/consensus.yaml
+kubectl apply -f k8s/ingress.yaml
+```
+
+Ingress rutira `IngestionService` API rute `/api/readings`, `/api/sensors`, `/api/consensus` i `/api/alarms`, a `NotificationService` rute `/api/notifications` i `/alarmHub`.
+
 ## API rute
 
 ```text

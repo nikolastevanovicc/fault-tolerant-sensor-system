@@ -266,20 +266,20 @@ Kriptografski fajlovi se očekuju u Kubernetes Secret-u:
 snus-crypto-secrets
 ```
 
-Secret nije commit-ovan u repozitorijum i mora se kreirati odvojeno. Montira se u `ingestion-service` na:
+Secret mora sadržati ključeve `aes-key.txt` i `sensor-public-key.pem`, koji se montiraju kao fajlovi u `ingestion-service`. Realne vrijednosti se kreiraju lokalno i nisu commit-ovane u repozitorijum; `k8s/secrets.example.yaml` je samo template sa placeholder vrijednostima. Secret se montira u `ingestion-service` na:
 
 ```text
 /app/secrets
 ```
 
-Ingress koristi `nginx` ingress class i trenutno rutira:
+Ingress koristi `nginx` ingress class i rutira:
 
 - `/api/readings` prema `ingestion-service`,
 - `/api/sensors` prema `ingestion-service`,
+- `/api/consensus` prema `ingestion-service`,
+- `/api/alarms` prema `ingestion-service`,
 - `/api/notifications` prema `notification-service`,
 - `/alarmHub` prema `notification-service`.
-
-Rute `/api/alarms/*`, `/api/consensus/*` i `/health` trenutno nisu dodate u Ingress manifest, iako postoje u aplikaciji.
 
 ## Konfiguracija
 
