@@ -24,7 +24,8 @@ services:
     container_name: snus-notification-service
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_HTTP_PORTS: 8080
+      ASPNETCORE_URLS: http://0.0.0.0:8080
     ports:
       - "5100:8080"
     depends_on:
@@ -37,7 +38,8 @@ services:
     container_name: snus-ingestion-service
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_HTTP_PORTS: 8080
+      ASPNETCORE_URLS: http://0.0.0.0:8080
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=snus_sensor_monitoring;Username=snus;Password=snus
       NotificationService__BaseUrl: http://notification-service:8080
       Security__AesKeyPath: /run/secrets/aes-key.txt

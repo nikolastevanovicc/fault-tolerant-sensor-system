@@ -28,7 +28,10 @@ spec:
           value: Development
 
         - name: ASPNETCORE_URLS
-          value: http://+:8080
+          value: http://0.0.0.0:8080
+
+        - name: ASPNETCORE_HTTP_PORTS
+          value: "8080"
 
         - name: ConnectionStrings__DefaultConnection
           value: Host=postgres;Port=5432;Database=snus_sensor_monitoring;Username=snus;Password=snus
